@@ -2505,6 +2505,23 @@
                         updateAllStatsCounters(data.stats);
                     }
 
+                    // Phát tín hiệu BroadcastChannel đồng bộ thời gian thực sang giao diện chủ quán
+                    try {
+                        const venueBc = new BroadcastChannel('quanmoi_venue_sync');
+                        if (url.includes('/duyet-xac-thuc/quan/')) {
+                            const isApproved = method === 'PUT' && !url.includes('/reject');
+                            const isRejected = method === 'PUT' && url.includes('/reject');
+                            const isDeleted = method === 'DELETE';
+                            const qId = (data.item && data.item.id) || url.split('/').pop().split('?')[0];
+                            venueBc.postMessage({
+                                action: isApproved ? 'approved' : (isRejected ? 'rejected' : 'deleted'),
+                                quan_id: qId,
+                                status: isApproved ? 'da_duyet' : (isRejected ? 'bi_khoa' : 'deleted'),
+                                title: data.item?.ten_quan || 'Cơ sở ẩm thực'
+                            });
+                        }
+                    } catch(e) {}
+
                     if (tr) {
                         const tbody = tr.closest('tbody');
                         tr.style.transition = 'all 0.35s ease';

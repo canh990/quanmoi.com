@@ -61,19 +61,19 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2 mb-2">
                         @if($quan->trang_thai === 'da_duyet')
-                            <div class="inline-flex items-center gap-1.5 bg-tick-xanh text-white px-3 py-1 rounded-full text-xs font-bold">
+                            <div id="venue-detail-status-badge" class="inline-flex items-center gap-1.5 bg-tick-xanh text-white px-3 py-1 rounded-full text-xs font-bold transition-all">
                                 <span class="material-symbols-outlined text-[14px]">verified</span>
-                                Đã duyệt & Đang hoạt động
+                                <span>Đã duyệt & Đang hoạt động</span>
                             </div>
                         @elseif($quan->trang_thai === 'chua_duyet')
-                            <div class="inline-flex items-center gap-1.5 bg-yellow-500 text-white px-3 py-1 rounded-full text-xs font-bold">
+                            <div id="venue-detail-status-badge" class="inline-flex items-center gap-1.5 bg-yellow-500 text-white px-3 py-1 rounded-full text-xs font-bold transition-all">
                                 <span class="material-symbols-outlined text-[14px]">pending</span>
-                                Đang chờ duyệt
+                                <span>Đang chờ duyệt</span>
                             </div>
                         @else
-                            <div class="inline-flex items-center gap-1.5 bg-red-500 text-white px-3 py-1 rounded-full text-xs font-bold">
+                            <div id="venue-detail-status-badge" class="inline-flex items-center gap-1.5 bg-red-500 text-white px-3 py-1 rounded-full text-xs font-bold transition-all">
                                 <span class="material-symbols-outlined text-[14px]">cancel</span>
-                                Bị từ chối / Khóa
+                                <span>Bị từ chối / Khóa</span>
                             </div>
                         @endif
                         <div class="inline-flex items-center gap-1 bg-white/20 backdrop-blur-md text-white px-3 py-1 rounded-full text-xs font-bold border border-white/30">
@@ -4226,9 +4226,52 @@
                 setTimeout(() => {
                     window.location.href = '{{ route('chu-quan.quan.index') }}';
                 }, 2500);
+                return;
+            }
+
+            // Nếu được duyệt thành công
+            if (notif.action === 'approved' || notif.status === 'da_duyet') {
+                const badgeWrap = document.getElementById('venue-detail-status-badge');
+                if (badgeWrap) {
+                    badgeWrap.className = 'inline-flex items-center gap-1.5 bg-tick-xanh text-white px-3 py-1 rounded-full text-xs font-bold transition-all';
+                    badgeWrap.innerHTML = '<span class="material-symbols-outlined text-[14px]">verified</span><span>Đã duyệt & Đang hoạt động</span>';
+                }
+                if (window.showToast) {
+                    window.showToast({
+                        title: 'Cơ sở đã được duyệt!',
+                        message: `Chúc mừng! Cơ sở "${notif.title || '{{ $quan->ten_quan }}'}" vừa được Ban quản trị phê duyệt hoạt động.`,
+                        type: 'success'
+                    });
+                }
             }
         }
     });
+
+    // Lắng nghe BroadcastChannel từ tab khác
+    try {
+        const venueBc = new BroadcastChannel('quanmoi_venue_sync');
+        venueBc.onmessage = function(ev) {
+            const data = ev.data;
+            if (!data) return;
+            const currentQuanId = '{{ $quan->id }}';
+            if (String(data.quan_id) === currentQuanId) {
+                if (data.action === 'approved' || data.status === 'da_duyet') {
+                    const badgeWrap = document.getElementById('venue-detail-status-badge');
+                    if (badgeWrap) {
+                        badgeWrap.className = 'inline-flex items-center gap-1.5 bg-tick-xanh text-white px-3 py-1 rounded-full text-xs font-bold transition-all';
+                        badgeWrap.innerHTML = '<span class="material-symbols-outlined text-[14px]">verified</span><span>Đã duyệt & Đang hoạt động</span>';
+                    }
+                    if (window.showToast) {
+                        window.showToast({
+                            title: 'Cơ sở đã được duyệt!',
+                            message: `Chúc mừng! Cơ sở "${data.title || '{{ $quan->ten_quan }}'}" vừa được Ban quản trị phê duyệt.`,
+                            type: 'success'
+                        });
+                    }
+                }
+            }
+        };
+    } catch(e) {}
 </script>
 
 {{-- MODAL XÁC NHẬN CHUNG DÀNH CHO CHỦ QUÁN (THAY THẾ TOÀN BỘ CONFIRM NATIVE) --}}

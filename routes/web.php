@@ -234,3 +234,6 @@ Route::post('/sepay/ipn', [NapTienController::class, 'ipn'])->name('sepay.ipn');
 Route::get('/tai-khoan/nap-tien/{code}/status', [NapTienController::class, 'status'])->name('sepay.status');
 Route::get('/tai-khoan/nap-tien/status/{code}', [NapTienController::class, 'status']);
 
+// Realtime sync API cho các cơ sở / chi nhánh quán ăn
+Route::match(['get', 'post'], '/api/realtime/venues-sync', [\App\Http\Controllers\Api\RealtimeVenueSyncController::class, 'sync'])->name('api.realtime.venues-sync');
+
