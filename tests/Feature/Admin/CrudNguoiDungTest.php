@@ -69,6 +69,109 @@ class CrudNguoiDungTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_update_individual_fields_with_empty_password_and_default_role(): void
+    {
+        $adminRole = VaiTro::where('ten', 'admin')->first();
+        $admin = User::factory()->create([
+            'email' => 'admin@quanmoi.com',
+            'vai_tro_id' => $adminRole?->id,
+        ]);
+
+        $user = User::factory()->create([
+            'ho_ten' => 'Messi',
+            'email' => 'messi@quanmoi.com',
+            'so_dien_thoai' => '0987654321',
+            'vai_tro_id' => null,
+            'trang_thai' => 'hoat_dong',
+        ]);
+
+        // Giả lập admin chỉ click vào ô Số điện thoại sửa số mới, để trống mật khẩu và giữ vai trò mặc định
+        $response = $this->actingAs($admin)->put('/admin/nguoi-dung/' . $user->id, [
+            'ho_ten' => 'Messi',
+            'email' => 'messi@quanmoi.com',
+            'so_dien_thoai' => '0912345678',
+            'vai_tro_id' => '', // Gửi chuỗi rỗng do chọn "-- Mặc định --"
+            'trang_thai' => 'hoat_dong',
+            'da_xac_thuc' => 0,
+            'mat_khau' => '', // Gửi chuỗi rỗng do bỏ trống ô mật khẩu
+        ]);
+
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect(route('admin.nguoi-dung.index'));
+
+        $this->assertEquals('0912345678', $user->fresh()->so_dien_thoai);
+        $this->assertNull($user->fresh()->vai_tro_id);
+    }
+
+    public function test_admin_can_update_all_user_fields_including_gender_dob_address_and_balance(): void
+    {
+        $adminRole = VaiTro::where('ten', 'admin')->first();
+        $admin = User::factory()->create([
+            'email' => 'admin@quanmoi.com',
+            'vai_tro_id' => $adminRole?->id,
+        ]);
+
+        $user = User::factory()->create([
+            'ho_ten' => 'Messi Nguyen',
+            'email' => 'messi@example.com',
+            'gioi_tinh' => 'nam',
+            'dia_chi' => 'Hà Nội',
+            'so_du' => 0,
+        ]);
+
+        $response = $this->actingAs($admin)->put('/admin/nguoi-dung/' . $user->id, [
+            'ho_ten' => 'Lionel Messi',
+            'email' => 'messi_new@example.com',
+            'so_dien_thoai' => '0987654321',
+            'gioi_tinh' => 'nam',
+            'ngay_sinh' => '1987-06-24',
+            'dia_chi' => 'Quận 1, TP. Hồ Chí Minh',
+            'so_du' => 500000,
+            'trang_thai' => 'hoat_dong',
+            'da_xac_thuc' => 1,
+        ]);
+
+        $response->assertRedirect(route('admin.nguoi-dung.index'));
+
+        $fresh = $user->fresh();
+        $this->assertEquals('Lionel Messi', $fresh->ho_ten);
+        $this->assertEquals('messi_new@example.com', $fresh->email);
+        $this->assertEquals('0987654321', $fresh->so_dien_thoai);
+        $this->assertEquals('nam', $fresh->gioi_tinh);
+        $this->assertEquals('1987-06-24', $fresh->ngay_sinh ? \Carbon\Carbon::parse($fresh->ngay_sinh)->format('Y-m-d') : null);
+        $this->assertEquals('Quận 1, TP. Hồ Chí Minh', $fresh->dia_chi);
+        $this->assertEquals(500000, (int) $fresh->so_du);
+        $this->assertTrue((bool) $fresh->da_xac_thuc);
+    }
+
+    public function test_admin_can_update_user_avatar(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('uploads');
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $adminRole = VaiTro::where('ten', 'admin')->first();
+        $admin = User::factory()->create([
+            'email' => 'admin@quanmoi.com',
+            'vai_tro_id' => $adminRole?->id,
+        ]);
+
+        $user = User::factory()->create();
+
+        $file = \Illuminate\Http\UploadedFile::fake()->image('test_avatar.jpg', 200, 200);
+
+        $response = $this->actingAs($admin)->put('/admin/nguoi-dung/' . $user->id, [
+            'ho_ten' => $user->ho_ten,
+            'email' => $user->email,
+            'trang_thai' => 'hoat_dong',
+            'anh_dai_dien' => $file,
+        ]);
+
+        $response->assertRedirect(route('admin.nguoi-dung.index'));
+
+        $fresh = $user->fresh();
+        $this->assertNotNull($fresh->anh_dai_dien);
+    }
+
     public function test_admin_can_soft_delete_user_and_lock_owned_venues(): void
     {
         $adminRole = VaiTro::where('ten', 'admin')->first();

@@ -7,11 +7,13 @@ use App\Models\NguoiDungQuyenHan;
 use App\Models\QuyenHan;
 use App\Models\User;
 use App\Models\VaiTro;
+use App\Traits\HandlesCrudSecurity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class PhanQuyenController extends Controller
 {
+    use HandlesCrudSecurity;
     public function index(Request $request)
     {
         $permissions = QuyenHan::withCount('vaiTro')->orderBy('ten')->get();
@@ -203,9 +205,76 @@ class PhanQuyenController extends Controller
         return redirect()->back()->with('success', "Đã cập nhật override: {$statusText} thành công!");
     }
 
+    public function changeUserRole(Request $request)
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:nguoi_dung,id',
+            'vai_tro_id' => 'nullable|exists:vai_tro,id',
+        ], [
+            'user_id.required' => 'Người dùng không hợp lệ.',
+            'vai_tro_id.exists' => 'Vai trò được chọn không tồn tại.',
+        ]);
+
+        $user = User::findOrFail($validated['user_id']);
+        $actor = $request->user();
+
+        // Kiểm tra an toàn: Không cho tự hạ quyền admin duy nhất
+        if ($user->isAdmin() && $validated['vai_tro_id'] !== $user->vai_tro_id) {
+            $otherAdminCount = User::whereHas('vaiTro', fn ($q) => $q->where('ten', 'admin'))
+                ->where('id', '!=', $user->id)
+                ->where('trang_thai', 'hoat_dong')
+                ->count();
+            if ($otherAdminCount === 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Không thể hạ quyền của Quản trị viên duy nhất trong hệ thống.',
+                ], 422);
+            }
+        }
+
+        $user->vai_tro_id = $validated['vai_tro_id'] ?: null;
+        $user->save();
+        $user->clearPermissionCache();
+
+        try {
+            app(\App\Services\ElasticAdminSearchService::class)->syncUser($user);
+        } catch (\Throwable $e) {}
+
+        if ($actor) {
+            \App\Models\AdminAuditLog::create([
+                'actor_id' => $actor->id,
+                'action' => 'user.role_changed',
+                'target_type' => User::class,
+                'target_id' => (string) $user->id,
+                'metadata' => [
+                    'vai_tro_id' => $user->vai_tro_id,
+                    'ten_vai_tro' => $user->vaiTro?->ten ?? 'Mặc định',
+                ],
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
+        $roleName = $user->vaiTro?->ten ?? 'Mặc định';
+        $roleDisplay = $user->ten_vai_tro_hien_thi;
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Đã gán vai trò '{$roleDisplay}' cho người dùng '{$user->ho_ten}' thành công!",
+                'role_name' => $roleName,
+                'role_display' => $roleDisplay,
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Đã gán vai trò '{$roleDisplay}' cho người dùng '{$user->ho_ten}' thành công!");
+    }
+
     public function destroy(Request $request, $id)
     {
-        $permission = QuyenHan::findOrFail($id);
+        $permission = QuyenHan::find($id);
+        if (! $permission) {
+            return $this->recordNotFoundResponse($request, 'Quyền hạn', 'admin.phan-quyen.index');
+        }
 
         $rolesCount = $permission->vaiTro()->count();
         $overridesCount = NguoiDungQuyenHan::where('quyen_han_id', $permission->id)->count();

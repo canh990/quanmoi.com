@@ -60,6 +60,24 @@ class VaiTroPhanQuyenTest extends TestCase
         $this->assertDatabaseHas('vai_tro', ['ten' => 'bien_tap_vien']);
     }
 
+    public function test_admin_can_change_user_role_directly_via_ajax(): void
+    {
+        $vipRole = VaiTro::firstOrCreate(['ten' => 'vip']);
+
+        $response = $this->actingAs($this->admin)->postJson(route('admin.phan-quyen.change-role'), [
+            'user_id' => $this->user->id,
+            'vai_tro_id' => $vipRole->id,
+        ]);
+
+        $response->assertOk();
+        $response->assertJson([
+            'success' => true,
+            'role_name' => 'vip',
+        ]);
+
+        $this->assertEquals($vipRole->id, $this->user->fresh()->vai_tro_id);
+    }
+
     public function test_admin_can_update_role_permissions(): void
     {
         $role = VaiTro::where('ten', 'chu_quan')->first();

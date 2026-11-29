@@ -7,6 +7,8 @@ use App\Http\Requests\CapNhatNguoiDungRequest;
 use App\Models\User;
 use App\Models\VaiTro;
 use App\Services\AdminAuditService;
+use App\Services\UploadAnhService;
+use App\Traits\HandlesCrudSecurity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -14,7 +16,12 @@ use Illuminate\Validation\ValidationException;
 
 class QuanLyNguoiDungController extends Controller
 {
-    public function __construct(private readonly AdminAuditService $adminAudit) {}
+    use HandlesCrudSecurity;
+
+    public function __construct(
+        private readonly AdminAuditService $adminAudit,
+        private readonly UploadAnhService $uploadService
+    ) {}
 
     public function index(Request $request)
     {
@@ -78,6 +85,9 @@ class QuanLyNguoiDungController extends Controller
     {
         $this->authorize('create', User::class);
 
+        $sanitized = $this->sanitizeInput($request->all(), ['so_dien_thoai']);
+        $request->merge($sanitized);
+
         $validated = $request->validate([
             'ho_ten' => 'required|string|max:191',
             'email' => 'required|email|max:191|unique:nguoi_dung,email',
@@ -88,12 +98,17 @@ class QuanLyNguoiDungController extends Controller
             'da_xac_thuc' => 'nullable|boolean',
         ], [
             'ho_ten.required' => 'Họ tên người dùng không được để trống.',
+            'ho_ten.max' => 'Họ tên không được vượt quá 191 ký tự.',
             'email.required' => 'Email không được để trống.',
             'email.email' => 'Email không đúng định dạng.',
             'email.unique' => 'Email này đã tồn tại trong hệ thống.',
+            'email.max' => 'Email không được vượt quá 191 ký tự.',
             'mat_khau.required' => 'Mật khẩu không được để trống.',
             'mat_khau.min' => 'Mật khẩu phải có ít nhất 6 ký tự.',
+            'mat_khau.max' => 'Mật khẩu không được vượt quá 191 ký tự.',
+            'so_dien_thoai.max' => 'Số điện thoại không được vượt quá 20 ký tự.',
             'trang_thai.required' => 'Vui lòng chọn trạng thái.',
+            'trang_thai.in' => 'Trạng thái người dùng không hợp lệ.',
         ]);
 
         $actor = $request->user();
@@ -133,9 +148,17 @@ class QuanLyNguoiDungController extends Controller
         return redirect()->route('admin.nguoi-dung.index')->with('success', "Đã tạo người dùng \"{$user->ho_ten}\" thành công!");
     }
 
-    public function edit(string $id)
+    public function edit(Request $request, string $id)
     {
-        $user = User::withTrashed()->findOrFail($id);
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::withTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $this->authorize('update', $user);
 
         return view('admin.nguoi-dung.edit', ['user' => $user, 'roles' => VaiTro::all()]);
@@ -143,6 +166,23 @@ class QuanLyNguoiDungController extends Controller
 
     public function update(CapNhatNguoiDungRequest $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::withTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
+        // Kiểm tra xung đột cập nhật đồng thời nhiều tab (Optimistic Locking)
+        if ($conflict = $this->checkConcurrentUpdate($user, $request)) {
+            if ($request->wantsJson()) {
+                return $conflict;
+            }
+            return redirect()->back()->withInput()->with('error', $conflict->getData()->message);
+        }
+
         $validated = $request->validated();
         $actor = $request->user();
 
@@ -159,6 +199,37 @@ class QuanLyNguoiDungController extends Controller
                 'trang_thai' => $validated['trang_thai'],
                 'da_xac_thuc' => $validated['da_xac_thuc'] ?? false,
             ];
+
+            if (array_key_exists('gioi_tinh', $validated)) {
+                $updateData['gioi_tinh'] = $validated['gioi_tinh'] ?: 'nam';
+            }
+
+            if (array_key_exists('ngay_sinh', $validated)) {
+                $trimmedDob = is_string($validated['ngay_sinh']) ? trim($validated['ngay_sinh']) : '';
+                if (preg_match('/^([0-9]{1,2})\/([0-9]{1,2})\/([0-9]{4})$/', $trimmedDob, $m)) {
+                    $updateData['ngay_sinh'] = sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+                } else {
+                    $updateData['ngay_sinh'] = $trimmedDob ?: null;
+                }
+            }
+
+            if (array_key_exists('dia_chi', $validated)) {
+                $updateData['dia_chi'] = $validated['dia_chi'] ?: null;
+            }
+
+            if (array_key_exists('so_du', $validated) && $validated['so_du'] !== null && $validated['so_du'] !== '') {
+                $updateData['so_du'] = (float) $validated['so_du'];
+            }
+
+            if ($request->hasFile('anh_dai_dien')) {
+                $result = $this->uploadService->uploadAvatar(
+                    $request->file('anh_dai_dien'),
+                    $user->id,
+                    $user->anh_dai_dien_key
+                );
+                $updateData['anh_dai_dien'] = $result['url'];
+                $updateData['anh_dai_dien_key'] = $result['key'];
+            }
 
             $removesActiveAdminAccess = $user->isAdmin()
                 && ($updateData['vai_tro_id'] !== $user->vai_tro_id || $updateData['trang_thai'] !== 'hoat_dong');
@@ -246,7 +317,24 @@ class QuanLyNguoiDungController extends Controller
 
     public function destroy(Request $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $actor = $request->user();
+        if ($actor && $actor->id === $user->id) {
+            $msg = 'Bạn không thể tự xóa tài khoản của chính mình.';
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->with('error', $msg);
+        }
+
         $deletedUserName = DB::transaction(function () use ($id, $actor, $request) {
             $user = User::whereKey($id)->lockForUpdate()->firstOrFail();
             $userName = $user->ho_ten;
@@ -294,6 +382,15 @@ class QuanLyNguoiDungController extends Controller
 
     public function restore(Request $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::onlyTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $actor = $request->user();
         $restoredUserName = DB::transaction(function () use ($id, $actor, $request) {
             $user = User::onlyTrashed()->whereKey($id)->lockForUpdate()->firstOrFail();
@@ -340,7 +437,24 @@ class QuanLyNguoiDungController extends Controller
 
     public function forceDestroy(Request $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::withTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $actor = $request->user();
+        if ($actor && $actor->id === $user->id) {
+            $msg = 'Bạn không thể tự xóa vĩnh viễn tài khoản của chính mình.';
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->with('error', $msg);
+        }
+
         $deletedUserName = DB::transaction(function () use ($id, $actor, $request) {
             $user = User::withTrashed()->whereKey($id)->lockForUpdate()->firstOrFail();
             $userName = $user->ho_ten;
@@ -378,6 +492,15 @@ class QuanLyNguoiDungController extends Controller
 
     public function toggleXacThuc(Request $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::withTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $actor = $request->user();
         [$verified, $userName] = DB::transaction(function () use ($id, $actor, $request) {
             $user = User::withTrashed()->whereKey($id)->lockForUpdate()->firstOrFail();
@@ -423,6 +546,15 @@ class QuanLyNguoiDungController extends Controller
 
     public function toggleKhoa(Request $request, string $id)
     {
+        if (! $this->isValidId($id, 'uuid')) {
+            return $this->invalidIdResponse($request, 'admin.nguoi-dung.index');
+        }
+
+        $user = User::withTrashed()->find($id);
+        if (! $user) {
+            return $this->recordNotFoundResponse($request, 'Người dùng', 'admin.nguoi-dung.index');
+        }
+
         $actor = $request->user();
         $user = DB::transaction(function () use ($id, $actor, $request) {
             $user = User::withTrashed()->whereKey($id)->lockForUpdate()->firstOrFail();

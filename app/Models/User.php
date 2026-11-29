@@ -224,6 +224,11 @@ class User extends Authenticatable
         return $this->hasRole('admin');
     }
 
+    public function isVip(): bool
+    {
+        return $this->hasRole('vip');
+    }
+
     public function hasRole(string $roleName): bool
     {
         return strtolower($this->vaiTro?->ten ?? '') === strtolower($roleName);
@@ -243,6 +248,8 @@ class User extends Authenticatable
         return match (strtolower($this->vaiTro?->ten ?? '')) {
             'chu_quan' => 'Chủ quán',
             'nguoi_dung' => 'Thành viên',
+            'vip' => 'Thành viên VIP',
+            'nguoi_xem' => 'Người xem',
             default => 'Thành viên',
         };
     }

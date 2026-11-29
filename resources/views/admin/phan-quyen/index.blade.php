@@ -191,18 +191,18 @@
                                 </div>
                             </td>
 
-                            {{-- Cột 2: Vai trò badge --}}
+                            {{-- Cột 2: Gán vai trò trực tiếp --}}
                             <td class="px-2 py-3 text-center align-middle">
-                                @php
-                                    $roleCls = match(strtolower($u->vaiTro?->ten ?? '')) {
-                                        'admin' => 'bg-rose-100 text-rose-800 border border-rose-300',
-                                        'chu_quan' => 'bg-amber-100 text-amber-900 border border-amber-300',
-                                        default => 'bg-blue-100 text-blue-900 border border-blue-300'
-                                    };
-                                @endphp
-                                <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold {{ $roleCls }} whitespace-nowrap inline-block shadow-2xs">
-                                    {{ $u->ten_vai_tro_hien_thi }}
-                                </span>
+                                <select onfocus="this.setAttribute('data-original', this.value)"
+                                        onchange="adminChangeUserRole('{{ $u->id }}', this.value, this)"
+                                        class="px-2.5 py-1 text-[11px] font-extrabold rounded-xl border border-slate-300 bg-white text-slate-800 shadow-2xs hover:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 outline-none cursor-pointer transition-all">
+                                    <option value="" {{ empty($u->vai_tro_id) ? 'selected' : '' }}>-- Mặc định --</option>
+                                    @foreach($roles as $r)
+                                        <option value="{{ $r->id }}" {{ $u->vai_tro_id == $r->id ? 'selected' : '' }}>
+                                            {{ $r->ten === 'vip' ? 'VIP' : ($r->ten === 'admin' ? 'Admin' : ($r->ten === 'chu_quan' ? 'Chủ quán' : ($r->ten === 'nguoi_dung' ? 'Thành viên' : ucfirst(str_replace('_', ' ', $r->ten))))) }}
+                                        </option>
+                                    @endforeach
+                                </select>
                             </td>
 
                             {{-- Cột 3: Overrides hiện có --}}
@@ -495,6 +495,41 @@ function adminSubmitUserOverride(e, form, userId) {
     })
     .catch(err => showRealtimeToast?.('Lỗi Phân Quyền', err.message || 'Không thể cập nhật override.', '', 'error', 'bg-rose-600'))
     .finally(() => { if (btn) { btn.disabled = false; btn.innerHTML = ori; } });
+}
+function adminChangeUserRole(userId, roleId, selectEl) {
+    const originalValue = selectEl.getAttribute('data-original') || selectEl.value;
+    selectEl.disabled = true;
+
+    fetch('{{ route("admin.phan-quyen.change-role") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''
+        },
+        body: JSON.stringify({
+            user_id: userId,
+            vai_tro_id: roleId || null
+        })
+    })
+    .then(async r => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.message || 'Lỗi cập nhật vai trò (' + r.status + ')');
+        return d;
+    })
+    .then(data => {
+        selectEl.setAttribute('data-original', roleId);
+        showRealtimeToast?.('Cập Nhật Vai Trò', data.message || 'Đã thay đổi vai trò thành công.', '', 'verified', 'bg-emerald-600');
+        clearAdminPageCache?.();
+    })
+    .catch(err => {
+        selectEl.value = originalValue;
+        showRealtimeToast?.('Không Thể Đổi Vai Trò', err.message || 'Có lỗi xảy ra.', '', 'error', 'bg-rose-600');
+    })
+    .finally(() => {
+        selectEl.disabled = false;
+    });
 }
 </script>
 @endsection
