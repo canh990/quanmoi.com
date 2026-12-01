@@ -2,14 +2,16 @@
 .gitignore
 
 .env*
-!.env.example
 .env.*
+!.env.example
 
 vendor/
 node_modules/
+public/storage
 
 storage/logs/*
 storage/framework/cache/*
 storage/framework/sessions/*
 storage/framework/views/*
-
+storage/app/public/*
+!storage/app/public/.gitignore
