@@ -54,8 +54,8 @@ COPY . .
 # Copy built frontend assets from frontend stage
 COPY --from=frontend /app/public/build /var/www/html/public/build
 
-# Install PHP dependencies
-RUN composer install --no-dev --optimize-autoloader --no-interaction
+# Install PHP dependencies (include faker for database seeding)
+RUN composer install --optimize-autoloader --no-interaction
 
 # Create SQLite database file and set permissions
 RUN mkdir -p /var/www/html/database \
@@ -67,7 +67,11 @@ RUN mkdir -p /var/www/html/database \
              /var/www/html/bootstrap/cache \
              /tmp/views \
     && touch /var/www/html/database/database.sqlite \
-    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database /tmp/views \
+    && cp /var/www/html/.env.example /var/www/html/.env \
+    && php artisan key:generate --force \
+    && php artisan migrate --force \
+    && SCOUT_DRIVER=null php artisan db:seed --force \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database /tmp/views /var/www/html/.env \
     && chmod -R 777 /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database /tmp/views
 
 # Copy and setup entrypoint script

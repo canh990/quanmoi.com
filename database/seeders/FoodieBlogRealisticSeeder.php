@@ -125,7 +125,7 @@ class FoodieBlogRealisticSeeder extends Seeder
             ]
         ];
 
-        foreach ($blogsData as $item) {
+        foreach ($blogsData as $index => $item) {
             $tags = $item['tags'];
             unset($item['tags']);
 
@@ -134,6 +134,8 @@ class FoodieBlogRealisticSeeder extends Seeder
                 array_merge($item, [
                     'user_id' => $user->id,
                     'status' => 'published',
+                    'is_hero' => $index === 0,
+                    'is_featured' => true,
                     'allow_comments' => true,
                     'published_at' => now()->subDays(rand(1, 5)),
                     'reading_time' => 4,

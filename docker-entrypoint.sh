@@ -23,10 +23,8 @@ mkdir -p /var/www/html/database \
          /var/www/html/bootstrap/cache \
          /tmp/views
 
-NEED_SEED=false
-if [ ! -f /var/www/html/database/database.sqlite ] || [ ! -s /var/www/html/database/database.sqlite ]; then
+if [ ! -f /var/www/html/database/database.sqlite ]; then
     touch /var/www/html/database/database.sqlite
-    NEED_SEED=true
 fi
 
 # Ensure full permissions before running artisan commands
@@ -49,9 +47,10 @@ fi
 php artisan storage:link --force || true
 php artisan migrate --force || true
 
-# Seed database on first run for demo portfolio
-if [ "$NEED_SEED" = true ]; then
-    php artisan db:seed --force || true
+# Seed database if quan table is empty (works even if SQLite file was already migrated)
+QUAN_COUNT=$(php -r "require '/var/www/html/vendor/autoload.php'; \$app = require '/var/www/html/bootstrap/app.php'; \$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo \App\Models\Quan::count();" 2>/dev/null || echo "0")
+if [ "$QUAN_COUNT" = "0" ]; then
+    SCOUT_DRIVER=null php artisan db:seed --force || true
 fi
 
 # Clear old compiled views and cached config
